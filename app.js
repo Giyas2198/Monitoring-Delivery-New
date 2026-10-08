@@ -18,14 +18,14 @@ const db = firebase.firestore();
 const archivesCol = db.collection('tms_archives');
 
 // Masukkan token Fonnte akun Anda di sini
-const FONNTE_TOKEN = "MASUKKAN_TOKEN_FONNTE_ANDA";
+const FONNTE_TOKEN = "1Tr7c2U56yJuAMoK7S6j";
 
 // Mapping ID WhatsApp Group tujuan untuk masing-masing ekspedisi
 const WA_GROUP_IDS = {
-    "PT WIRA TRANS MANDIRI-": "120363xxxxxx@g.us",
-    "PT RESWARA PRIMA EXPRESS": "120363xxxxxx@g.us",
-    "MAERSK": "120363xxxxxx@g.us",
-    "PT HUMALA GIAT MANDIRI": "120363xxxxxx@g.us"
+    "PT WIRA TRANS MANDIRI-": "6282135357171-1528080056@g.us",
+    "PT RESWARA PRIMA EXPRESS": "120363071747934145@g.us",
+    "MAERSK": "120363423423967682@g.us",
+    "PT HUMALA GIAT MANDIRI": "6282135357171-1536552759@g.us"
 };
 
 // URL link portal update.html
