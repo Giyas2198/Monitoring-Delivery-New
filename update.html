@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Update Status Delivery Ticket - TMS Portal</title>
+    <title>Update Status Pengiriman - TMS Portal</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link rel="stylesheet" href="style.css">
@@ -11,52 +11,150 @@
     <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
 </head>
-<body class="bg-[#f8fafc] text-slate-700 min-h-screen p-4 md:p-8">
+<body class="bg-[#f8fafc] text-slate-700 min-h-screen p-4 md:p-8 pb-28">
 
-    <div class="max-w-2xl mx-auto space-y-6">
+    <div class="max-w-2xl mx-auto space-y-5">
         
-        <!-- Header Vendor -->
-        <div class="bg-white p-6 rounded-3xl border border-slate-200/80 shadow-xs flex items-center gap-4">
-            <div class="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center text-xl font-bold border border-indigo-100">
-                <i class="fa-solid fa-truck-ramp-box"></i>
-            </div>
-            <div>
-                <span class="text-[11px] font-bold tracking-wider text-indigo-600 uppercase">TMS Delivery Update Portal</span>
-                <h1 id="vendorTitle" class="text-base font-bold text-slate-900 mt-0.5">Memuat data vendor...</h1>
-            </div>
-        </div>
-
-        <!-- Pemilihan TTSJ -->
-        <div class="bg-white p-6 rounded-3xl border border-slate-200/80 shadow-xs space-y-4">
-            <div>
-                <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">Pilih Nomor Surat Jalan (TTSJ):</label>
-                <select id="selectTTSJ" onchange="onTTSJSelected(this.value)" class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-xs font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
-                    <option value="">-- Pilih TTSJ yang akan diupdate --</option>
-                </select>
-            </div>
-        </div>
-
-        <!-- Daftar Delivery Ticket (DT) -->
-        <div id="ticketContainer" class="hidden space-y-4">
-            <div class="flex justify-between items-center px-1">
-                <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400">Daftar Delivery Ticket (DT)</h3>
-                <span id="ticketCountBadge" class="text-[11px] bg-slate-200/60 text-slate-700 font-bold px-2.5 py-1 rounded-full">0 DT</span>
+        <!-- Header & Pilihan Kartu Arsip + Ekspedisi -->
+        <div class="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-xs space-y-4">
+            <div class="flex items-center gap-3.5">
+                <div class="w-11 h-11 rounded-2xl bg-indigo-600 text-white flex items-center justify-center text-lg shadow-sm shadow-indigo-500/20 shrink-0">
+                    <i class="fa-solid fa-truck-fast"></i>
+                </div>
+                <div class="flex-1 min-w-0">
+                    <span class="text-[10px] font-bold tracking-wider text-indigo-600 uppercase">Portal Update Operasional</span>
+                    <h1 id="vendorTitle" class="text-base font-bold text-slate-900 truncate">TMS Delivery Update</h1>
+                </div>
             </div>
 
-            <div id="ticketList" class="space-y-3"></div>
+            <!-- Pilihan Kartu Arsip & Ekspedisi -->
+            <div id="contextSelectorBox" class="hidden space-y-3 pt-3 border-t border-slate-100">
+                <div>
+                    <label class="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1">
+                        <i class="fa-regular fa-calendar-check text-indigo-500 mr-1"></i> Arsip Kartu Harian:
+                    </label>
+                    <select id="selectArchiveCard" onchange="onArchiveCardChanged(this.value)" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
+                        <option value="">Memuat daftar kartu...</option>
+                    </select>
+                </div>
 
-            <button onclick="saveUpdatedTickets()" id="btnSubmitUpdate" class="w-full py-3.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-2xl shadow-xs transition flex items-center justify-center gap-2">
-                <i class="fa-solid fa-cloud-arrow-up"></i>
-                <span>Simpan Perubahan Status ke TMS</span>
-            </button>
+                <div id="vendorFilterWrapper">
+                    <label class="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1">
+                        <i class="fa-solid fa-truck text-indigo-500 mr-1"></i> Filter Ekspedisi / Transporter:
+                    </label>
+                    <select id="selectVendorFilter" onchange="onVendorFilterChanged(this.value)" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
+                        <option value="ALL">Semua Ekspedisi</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- Mini KPI -->
+            <div id="vendorStats" class="hidden grid grid-cols-4 gap-2 pt-3 border-t border-slate-100 text-center">
+                <div class="bg-slate-50 p-2 rounded-2xl">
+                    <p class="text-[10px] font-bold text-slate-400 uppercase">Total</p>
+                    <p id="vStatTotal" class="text-sm font-extrabold text-slate-800 mt-0.5">0</p>
+                </div>
+                <div class="bg-amber-50/70 p-2 rounded-2xl">
+                    <p class="text-[10px] font-bold text-amber-600 uppercase">Jalan</p>
+                    <p id="vStatOnDel" class="text-sm font-extrabold text-amber-600 mt-0.5">0</p>
+                </div>
+                <div class="bg-emerald-50/70 p-2 rounded-2xl">
+                    <p class="text-[10px] font-bold text-emerald-600 uppercase">Delivered</p>
+                    <p id="vStatDel" class="text-sm font-extrabold text-emerald-600 mt-0.5">0</p>
+                </div>
+                <div class="bg-rose-50/70 p-2 rounded-2xl">
+                    <p class="text-[10px] font-bold text-rose-600 uppercase">Cancel</p>
+                    <p id="vStatCancel" class="text-sm font-extrabold text-rose-600 mt-0.5">0</p>
+                </div>
+            </div>
         </div>
 
         <!-- Loading State -->
-        <div id="loadingBox" class="bg-white p-12 rounded-3xl border border-slate-200/80 text-center text-slate-400 space-y-2">
+        <div id="loadingBox" class="bg-white p-12 rounded-3xl border border-slate-200/80 text-center text-slate-400 space-y-2.5">
             <i class="fa-solid fa-circle-notch fa-spin text-2xl text-indigo-600"></i>
-            <p class="text-xs font-medium">Menghubungkan ke database Firebase...</p>
+            <p class="text-xs font-medium" id="loadingText">Menghubungkan ke database Firebase...</p>
         </div>
 
+        <!-- Main Portal Workspace -->
+        <div id="mainWorkspace" class="hidden space-y-5">
+            
+            <!-- Switcher Mode: By TTSJ vs By No. Order -->
+            <div class="bg-slate-200/70 p-1.5 rounded-2xl grid grid-cols-2 gap-1.5">
+                <button onclick="switchMode('ttsj')" id="btnModeTTSJ" class="py-2.5 px-3 rounded-xl text-xs font-bold bg-white text-slate-900 shadow-xs transition flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-file-invoice text-indigo-600"></i>
+                    <span>Update by TTSJ</span>
+                </button>
+                <button onclick="switchMode('order')" id="btnModeOrder" class="py-2.5 px-3 rounded-xl text-xs font-bold text-slate-500 hover:text-slate-800 transition flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-magnifying-glass text-indigo-600"></i>
+                    <span>Update by No. Order</span>
+                </button>
+            </div>
+
+            <!-- MODE 1: UPDATE BY TTSJ -->
+            <div id="panelTTSJ" class="space-y-4">
+                <div class="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-xs space-y-3">
+                    <div class="flex justify-between items-center">
+                        <label class="text-xs font-bold text-slate-700">Pilih Nomor TTSJ</label>
+                        <label class="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 cursor-pointer">
+                            <input type="checkbox" id="filterPendingTTSJ" onchange="populateTTSJDropdown()" class="rounded text-indigo-600 focus:ring-0">
+                            <span>Hanya yg belum selesai</span>
+                        </label>
+                    </div>
+                    <select id="selectTTSJ" onchange="renderTTSJItems(this.value)" class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-xs font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
+                        <option value="">-- Pilih Nomor TTSJ --</option>
+                    </select>
+                </div>
+
+                <!-- List DT dalam TTSJ Terpilih -->
+                <div id="ttsjResultBox" class="hidden space-y-3">
+                    <div class="flex items-center justify-between px-1">
+                        <span id="ttsjBadgeCount" class="text-[11px] font-bold text-slate-500">0 Delivery Ticket</span>
+                        <button onclick="markAllInTTSJDelivered()" class="text-[11px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-3 py-1.5 rounded-xl transition flex items-center gap-1.5">
+                            <i class="fa-solid fa-check-double"></i> Tandai Semua Delivered
+                        </button>
+                    </div>
+                    <div id="ttsjTicketList" class="space-y-2.5"></div>
+                </div>
+            </div>
+
+            <!-- MODE 2: UPDATE BY NO ORDER / DT -->
+            <div id="panelOrder" class="hidden space-y-4">
+                <div class="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-xs space-y-3">
+                    <div class="flex justify-between items-center">
+                        <label class="text-xs font-bold text-slate-700">Cari No. Order / DT / Tujuan</label>
+                        <select id="filterOrderStatus" onchange="renderOrderSearchList()" class="text-[11px] font-semibold bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-slate-600 outline-none">
+                            <option value="ALL">Semua Status</option>
+                            <option value="PENDING">Belum Delivered</option>
+                            <option value="CANCELED">Canceled</option>
+                        </select>
+                    </div>
+                    <div class="relative">
+                        <i class="fa-solid fa-barcode absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i>
+                        <input type="text" id="inputSearchOrder" onkeyup="renderOrderSearchList()" placeholder="Ketik nomor DT, DO, SO, atau kota tujuan..." class="w-full pl-10 pr-9 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-xs font-semibold text-slate-800 placeholder-slate-400 outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
+                        <button onclick="clearOrderSearch()" id="btnClearSearch" class="hidden absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
+                            <i class="fa-solid fa-circle-xmark"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <div id="orderSearchResults" class="space-y-2.5"></div>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- Floating Action Bar Simpan Perubahan -->
+    <div id="floatingSaveBar" class="hidden fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur-md border-t border-slate-200 p-4 z-40 shadow-lg">
+        <div class="max-w-2xl mx-auto flex items-center justify-between gap-3">
+            <div class="text-xs">
+                <span class="font-extrabold text-indigo-600" id="changedCountText">0</span>
+                <span class="text-slate-600 font-semibold"> perubahan status siap disimpan</span>
+            </div>
+            <button onclick="saveAllChangesToFirebase()" id="btnSubmitUpdate" class="px-5 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-2xl shadow-sm transition flex items-center gap-2 shrink-0">
+                <i class="fa-solid fa-cloud-arrow-up"></i>
+                <span>Simpan ke TMS</span>
+            </button>
+        </div>
     </div>
 
     <script>
@@ -74,163 +172,651 @@
             firebase.initializeApp(firebaseConfig);
         }
         const db = firebase.firestore();
+        const archivesCol = db.collection('tms_archives');
 
         const urlParams = new URLSearchParams(window.location.search);
-        const docId = urlParams.get('docId');
-        const vendorName = urlParams.get('vendor') || 'Ekspedisi';
+        const paramDocId = urlParams.get('docId');
+        const paramVendor = urlParams.get('vendor') || '';
 
-        document.getElementById('vendorTitle').innerText = vendorName;
+        let archiveDocsList = [];
+        let activeDocId = paramDocId || '';
+        let activeVendorFilter = paramVendor || 'ALL';
 
         let fullShipmentData = [];
+        let filteredIndices = [];
+
+        // { [originalIndex]: { mode: "ON_DELIVERY" | "DELIVERED" | "CANCELED" | "MANUAL", text: "...", reason: "..." } }
+        let pendingStatusMap = {};
+
         let groupedByTTSJ = {};
+        let currentMode = 'ttsj';
 
-        async function loadDocumentData() {
-            if (!docId) {
-                alert("Tautan tidak valid.");
-                document.getElementById('loadingBox').innerText = "Tautan tidak valid atau dokumen tidak ditemukan.";
-                return;
+        const QUICK_REASONS = [
+            "Customer tutup",
+            "Salah order / revisi PO",
+            "Kendala unit / jadwal"
+        ];
+
+        const QUICK_MANUAL_TEXTS = [
+            "DT Coret / Parsial",
+            "Hold Gudang",
+            "Reschedule Besok"
+        ];
+
+        function classifyRawStatus(rawStatus) {
+            const s = String(rawStatus || "").trim().toUpperCase();
+            if (!s) return { mode: 'ON_DELIVERY', text: 'ON_DELIVERY' };
+            if (s === 'DELIVERED') return { mode: 'DELIVERED', text: 'DELIVERED' };
+            if (s === 'CANCELED' || s === 'CANCEL') return { mode: 'CANCELED', text: 'CANCELED' };
+            if (s === 'ON_DELIVERY' || s === 'ON DELIVERY') return { mode: 'ON_DELIVERY', text: 'ON_DELIVERY' };
+            // Jika status berisi teks custom (misal: "DT Coret", "Reschedule", dll)
+            return { mode: 'MANUAL', text: String(rawStatus).trim() };
+        }
+
+        function extractRowInfo(row, fallbackIdx) {
+            let orderNo = `DT #${fallbackIdx + 1}`;
+            let ttsjNo = "TANPA_TTSJ";
+            let rawStatus = "ON_DELIVERY";
+            let destination = "-";
+            let transporter = "Lainnya";
+            let reason = "";
+
+            for (let k in row) {
+                const lk = k.toLowerCase();
+                const val = String(row[k] || "").trim();
+                if (!val) continue;
+
+                if (lk.includes('ttsj')) {
+                    ttsjNo = val;
+                } else if (lk.includes('reason') || lk.includes('alasan') || lk.includes('catatan cancel') || lk.includes('cancel note')) {
+                    reason = val;
+                } else if (lk.includes('ticket') || lk.includes('dt') || lk.includes('delivery order') || lk.includes('order') || lk === 'do' || lk === 'so') {
+                    orderNo = val;
+                } else if (lk === 'status') {
+                    rawStatus = val;
+                } else if (lk.includes('ship to') || lk.includes('area') || lk.includes('alamat') || lk.includes('kota') || lk.includes('tujuan')) {
+                    destination = val;
+                } else if (lk.includes('transporter')) {
+                    transporter = val;
+                }
             }
+            const parsed = classifyRawStatus(rawStatus);
+            return {
+                orderNo,
+                ttsjNo,
+                initialMode: parsed.mode,
+                initialText: parsed.text,
+                destination,
+                transporter,
+                reason
+            };
+        }
 
+        function getEffectiveState(originalIndex, info) {
+            if (pendingStatusMap[originalIndex]) {
+                return {
+                    ...pendingStatusMap[originalIndex],
+                    isModified: true
+                };
+            }
+            return {
+                mode: info.initialMode,
+                text: info.initialText,
+                reason: info.reason || "",
+                isModified: false
+            };
+        }
+
+        async function initPortal() {
             try {
-                const docSnap = await db.collection('tms_archives').doc(docId).get();
-                if (!docSnap.exists) {
-                    alert("Dokumen arsip tidak ditemukan di database.");
+                document.getElementById('loadingText').innerText = "Memuat daftar arsip kartu harian...";
+                const snapshot = await archivesCol.orderBy('createdAt', 'desc').get();
+
+                archiveDocsList = [];
+                snapshot.forEach(doc => {
+                    archiveDocsList.push({ id: doc.id, ...doc.data() });
+                });
+
+                if (archiveDocsList.length === 0) {
+                    document.getElementById('loadingBox').innerHTML = `
+                        <i class="fa-solid fa-folder-open text-2xl text-amber-500"></i>
+                        <p class="text-xs font-bold text-slate-700">Belum ada arsip kartu pengiriman di database.</p>
+                        <p class="text-[11px] text-slate-400">Silakan upload file Excel terlebih dahulu di Dashboard Utama.</p>
+                    `;
                     return;
                 }
 
-                const data = docSnap.data();
-                if (data.sampleData) {
-                    fullShipmentData = JSON.parse(data.sampleData);
-                } else if (data.data) {
-                    fullShipmentData = data.data;
+                const selectCard = document.getElementById('selectArchiveCard');
+                selectCard.innerHTML = '';
+                archiveDocsList.forEach(item => {
+                    const opt = document.createElement('option');
+                    opt.value = item.id;
+                    const total = item.total || 0;
+                    opt.textContent = `${item.title || 'Pengiriman'} (${item.dateStr || '-'}) — ${total} DT`;
+                    selectCard.appendChild(opt);
+                });
+
+                if (activeDocId && archiveDocsList.some(d => d.id === activeDocId)) {
+                    selectCard.value = activeDocId;
                 } else {
-                    fullShipmentData = [];
+                    activeDocId = archiveDocsList[0].id;
+                    selectCard.value = activeDocId;
                 }
 
-                groupDataByTTSJ();
-                populateDropdown();
-                document.getElementById('loadingBox').classList.add('hidden');
+                if (paramVendor) {
+                    document.getElementById('vendorTitle').innerText = paramVendor;
+                    document.getElementById('vendorFilterWrapper').classList.add('hidden');
+                }
+
+                document.getElementById('contextSelectorBox').classList.remove('hidden');
+                await loadSelectedCardData(activeDocId);
+
             } catch (err) {
-                console.error(err);
-                alert("Gagal memuat data dari cloud Firestore.");
+                console.error("Error initPortal:", err);
+                document.getElementById('loadingBox').innerHTML = `
+                    <i class="fa-solid fa-circle-exclamation text-2xl text-rose-500"></i>
+                    <p class="text-xs font-bold text-slate-700">Gagal terhubung ke Firebase.</p>
+                    <p class="text-[11px] text-slate-400 mt-1">${err.message}</p>
+                `;
             }
         }
 
-        function groupDataByTTSJ() {
-            groupedByTTSJ = {};
-            fullShipmentData.forEach((row, idx) => {
-                let ttsj = "LAINNYA";
-                for (let k in row) {
-                    if (k.toLowerCase().includes('ttsj')) {
-                        ttsj = String(row[k]).trim() || "LAINNYA";
-                        break;
-                    }
+        async function loadSelectedCardData(docId) {
+            document.getElementById('loadingBox').classList.remove('hidden');
+            document.getElementById('mainWorkspace').classList.add('hidden');
+            document.getElementById('vendorStats').classList.add('hidden');
+
+            pendingStatusMap = {};
+            refreshGlobalIndicators();
+
+            try {
+                const docSnap = await archivesCol.doc(docId).get();
+                if (!docSnap.exists) return;
+
+                const data = docSnap.data();
+                fullShipmentData = data.sampleData ? JSON.parse(data.sampleData) : (data.data || []);
+
+                const vendorSet = new Set();
+                fullShipmentData.forEach((row, idx) => {
+                    const info = extractRowInfo(row, idx);
+                    if (info.transporter) vendorSet.add(info.transporter);
+                });
+
+                const selectVendor = document.getElementById('selectVendorFilter');
+                selectVendor.innerHTML = `<option value="ALL">Semua Ekspedisi (${fullShipmentData.length} DT)</option>`;
+                Array.from(vendorSet).sort().forEach(v => {
+                    const opt = document.createElement('option');
+                    opt.value = v;
+                    opt.textContent = v;
+                    selectVendor.appendChild(opt);
+                });
+
+                if (paramVendor) {
+                    activeVendorFilter = paramVendor;
+                } else {
+                    activeVendorFilter = 'ALL';
+                    selectVendor.value = 'ALL';
                 }
 
-                if (!groupedByTTSJ[ttsj]) {
-                    groupedByTTSJ[ttsj] = [];
+                applyVendorFilter();
+
+                document.getElementById('loadingBox').classList.add('hidden');
+                document.getElementById('vendorStats').classList.remove('hidden');
+                document.getElementById('mainWorkspace').classList.remove('hidden');
+            } catch (err) {
+                console.error(err);
+                alert("Gagal memuat detail kartu pengiriman.");
+            }
+        }
+
+        function escapeAttr(str) {
+            return String(str || '').replace(/"/g, '&quot;');
+        }
+
+        function onArchiveCardChanged(newDocId) {
+            if (!newDocId) return;
+            if (Object.keys(pendingStatusMap).length > 0) {
+                if (!confirm("Ada perubahan status yang belum disimpan. Yakin ingin pindah kartu arsip?")) {
+                    document.getElementById('selectArchiveCard').value = activeDocId;
+                    return;
                 }
-                groupedByTTSJ[ttsj].push({ originalIndex: idx, ...row });
+            }
+            activeDocId = newDocId;
+            loadSelectedCardData(activeDocId);
+        }
+
+        function onVendorFilterChanged(vendorVal) {
+            activeVendorFilter = vendorVal;
+            document.getElementById('vendorTitle').innerText = vendorVal === 'ALL' ? 'Semua Ekspedisi' : vendorVal;
+            applyVendorFilter();
+        }
+
+        function applyVendorFilter() {
+            filteredIndices = [];
+            fullShipmentData.forEach((row, idx) => {
+                const info = extractRowInfo(row, idx);
+                if (activeVendorFilter === 'ALL' || info.transporter.toUpperCase().includes(activeVendorFilter.toUpperCase())) {
+                    filteredIndices.push(idx);
+                }
+            });
+
+            if (filteredIndices.length === 0 && activeVendorFilter !== 'ALL') {
+                filteredIndices = fullShipmentData.map((_, idx) => idx);
+            }
+
+            buildTTSJGroups();
+            updateVendorStats();
+            populateTTSJDropdown();
+            document.getElementById('ttsjResultBox').classList.add('hidden');
+            renderOrderSearchList();
+        }
+
+        function buildTTSJGroups() {
+            groupedByTTSJ = {};
+            filteredIndices.forEach(idx => {
+                const info = extractRowInfo(fullShipmentData[idx], idx);
+                if (!groupedByTTSJ[info.ttsjNo]) {
+                    groupedByTTSJ[info.ttsjNo] = [];
+                }
+                groupedByTTSJ[info.ttsjNo].push({ originalIndex: idx, ...info });
             });
         }
 
-        function populateDropdown() {
+        function updateVendorStats() {
+            let total = filteredIndices.length;
+            let del = 0, onDel = 0, can = 0;
+
+            filteredIndices.forEach(idx => {
+                const info = extractRowInfo(fullShipmentData[idx], idx);
+                const eff = getEffectiveState(idx, info);
+                const up = String(eff.text || '').toUpperCase();
+
+                if (eff.mode === 'DELIVERED' || up.includes('DELIVERED')) del++;
+                else if (eff.mode === 'CANCELED' || up.includes('CANCEL')) can++;
+                else onDel++;
+            });
+
+            document.getElementById('vStatTotal').innerText = total;
+            document.getElementById('vStatDel').innerText = del;
+            document.getElementById('vStatOnDel').innerText = onDel;
+            document.getElementById('vStatCancel').innerText = can;
+        }
+
+        function switchMode(mode) {
+            currentMode = mode;
+            const btnTTSJ = document.getElementById('btnModeTTSJ');
+            const btnOrder = document.getElementById('btnModeOrder');
+            const panelTTSJ = document.getElementById('panelTTSJ');
+            const panelOrder = document.getElementById('panelOrder');
+
+            const activeCls = "py-2.5 px-3 rounded-xl text-xs font-bold bg-white text-slate-900 shadow-xs transition flex items-center justify-center gap-2";
+            const inactiveCls = "py-2.5 px-3 rounded-xl text-xs font-bold text-slate-500 hover:text-slate-800 transition flex items-center justify-center gap-2";
+
+            if (mode === 'ttsj') {
+                btnTTSJ.className = activeCls;
+                btnOrder.className = inactiveCls;
+                panelTTSJ.classList.remove('hidden');
+                panelOrder.classList.add('hidden');
+                const currentTTSJ = document.getElementById('selectTTSJ').value;
+                if (currentTTSJ) renderTTSJItems(currentTTSJ);
+            } else {
+                btnOrder.className = activeCls;
+                btnTTSJ.className = inactiveCls;
+                panelOrder.classList.remove('hidden');
+                panelTTSJ.classList.add('hidden');
+                renderOrderSearchList();
+            }
+        }
+
+        // ==========================================
+        // MODE 1: UPDATE BY TTSJ
+        // ==========================================
+        function populateTTSJDropdown() {
             const select = document.getElementById('selectTTSJ');
-            select.innerHTML = '<option value="">-- Pilih TTSJ yang akan diupdate --</option>';
+            const onlyPending = document.getElementById('filterPendingTTSJ').checked;
+            const prevSelected = select.value;
+
+            select.innerHTML = `<option value="">-- Pilih Nomor TTSJ (${Object.keys(groupedByTTSJ).length} TTSJ) --</option>`;
 
             Object.keys(groupedByTTSJ).forEach(ttsj => {
-                const count = groupedByTTSJ[ttsj].length;
+                const items = groupedByTTSJ[ttsj];
+                const pendingCount = items.filter(item => {
+                    const eff = getEffectiveState(item.originalIndex, item);
+                    return eff.mode === 'ON_DELIVERY';
+                }).length;
+
+                if (onlyPending && pendingCount === 0) return;
+
                 const opt = document.createElement('option');
                 opt.value = ttsj;
-                opt.textContent = `${ttsj} (${count} Delivery Ticket)`;
+                opt.textContent = pendingCount > 0 
+                    ? `${ttsj} — (${pendingCount}/${items.length} masih jalan)`
+                    : `${ttsj} — (Semua sudah diproses)`;
                 select.appendChild(opt);
             });
+
+            if (prevSelected && groupedByTTSJ[prevSelected]) {
+                select.value = prevSelected;
+                renderTTSJItems(prevSelected);
+            }
         }
 
-        function onTTSJSelected(ttsj) {
-            const container = document.getElementById('ticketContainer');
-            const list = document.getElementById('ticketList');
+        function renderTTSJItems(ttsj) {
+            const box = document.getElementById('ttsjResultBox');
+            const list = document.getElementById('ttsjTicketList');
 
             if (!ttsj || !groupedByTTSJ[ttsj]) {
-                container.classList.add('hidden');
+                box.classList.add('hidden');
                 return;
             }
 
-            const tickets = groupedByTTSJ[ttsj];
-            document.getElementById('ticketCountBadge').innerText = `${tickets.length} DT`;
+            const items = groupedByTTSJ[ttsj];
+            document.getElementById('ttsjBadgeCount').innerText = `${items.length} Delivery Ticket`;
 
-            let html = '';
-            tickets.forEach((t, i) => {
-                let dtNumber = `DT #${i + 1}`;
-                let statusVal = "ON_DELIVERY";
-                let area = "-";
-
-                for (let k in t) {
-                    const lk = k.toLowerCase();
-                    if (lk.includes('ticket') || lk.includes('dt') || lk.includes('delivery order') || lk.includes('do')) {
-                        dtNumber = t[k] || dtNumber;
-                    }
-                    if (lk === 'status') {
-                        statusVal = String(t[k]).toUpperCase();
-                    }
-                    if (lk.includes('ship to') || lk.includes('area') || lk.includes('alamat')) {
-                        area = t[k];
-                    }
-                }
-
-                const isDelivered = statusVal.includes('DELIVERED');
-
-                html += `
-                    <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between gap-3">
-                        <div>
-                            <span class="text-xs font-bold text-slate-800">${dtNumber}</span>
-                            <p class="text-[11px] text-slate-400 mt-0.5">Tujuan: ${area}</p>
-                        </div>
-                        <div>
-                            <select data-index="${t.originalIndex}" class="status-selector px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold ${isDelivered ? 'text-emerald-700 bg-emerald-50 border-emerald-200' : 'text-amber-700 bg-amber-50 border-amber-200'} outline-none">
-                                <option value="ON_DELIVERY" ${!isDelivered ? 'selected' : ''}>ON_DELIVERY</option>
-                                <option value="DELIVERED" ${isDelivered ? 'selected' : ''}>DELIVERED</option>
-                            </select>
-                        </div>
-                    </div>
-                `;
-            });
-
-            list.innerHTML = html;
-            container.classList.remove('hidden');
+            list.innerHTML = items.map(item => renderTicketCardHTML(item, false)).join('');
+            box.classList.remove('hidden');
         }
 
-        async function saveUpdatedTickets() {
+        function markAllInTTSJDelivered() {
+            const ttsj = document.getElementById('selectTTSJ').value;
+            if (!ttsj || !groupedByTTSJ[ttsj]) return;
+
+            groupedByTTSJ[ttsj].forEach(item => {
+                selectOptionMode(item.originalIndex, 'DELIVERED', false);
+            });
+
+            renderTTSJItems(ttsj);
+            refreshGlobalIndicators();
+        }
+
+        // ==========================================
+        // MODE 2: UPDATE BY NO. ORDER / DT
+        // ==========================================
+        function clearOrderSearch() {
+            document.getElementById('inputSearchOrder').value = '';
+            renderOrderSearchList();
+        }
+
+        function renderOrderSearchList() {
+            const keyword = document.getElementById('inputSearchOrder').value.trim().toLowerCase();
+            const statusFilter = document.getElementById('filterOrderStatus').value;
+            const container = document.getElementById('orderSearchResults');
+            const btnClear = document.getElementById('btnClearSearch');
+
+            if (keyword.length > 0) btnClear.classList.remove('hidden');
+            else btnClear.classList.add('hidden');
+
+            const matched = [];
+            filteredIndices.forEach(idx => {
+                const info = extractRowInfo(fullShipmentData[idx], idx);
+                const eff = getEffectiveState(idx, info);
+
+                if (statusFilter === 'PENDING' && eff.mode !== 'ON_DELIVERY') return;
+                if (statusFilter === 'CANCELED' && eff.mode !== 'CANCELED') return;
+
+                const matchText = `${info.orderNo} ${info.ttsjNo} ${info.destination} ${info.transporter} ${eff.text} ${eff.reason}`.toLowerCase();
+                if (!keyword || matchText.includes(keyword)) {
+                    matched.push({ originalIndex: idx, ...info });
+                }
+            });
+
+            if (matched.length === 0) {
+                container.innerHTML = `
+                    <div class="bg-white p-8 rounded-3xl border border-slate-200/80 text-center text-slate-400">
+                        <p class="text-xs font-semibold text-slate-600">Tidak ada nomor order yang cocok.</p>
+                        <p class="text-[11px] mt-1">Coba ketik kata kunci lain atau ubah filter di atas.</p>
+                    </div>
+                `;
+                return;
+            }
+
+            container.innerHTML = matched.slice(0, 50).map(item => renderTicketCardHTML(item, true)).join('');
+        }
+
+        // ==========================================
+        // KOMPONEN KARTU TICKET (4 PILIHAN TOMBOL)
+        // ==========================================
+        function renderTicketCardHTML(item, showTTSJTag) {
+            const eff = getEffectiveState(item.originalIndex, item);
+            const isJalan = eff.mode === 'ON_DELIVERY';
+            const isDelivered = eff.mode === 'DELIVERED';
+            const isCanceled = eff.mode === 'CANCELED';
+            const isManual = eff.mode === 'MANUAL';
+
+            let borderStyle = 'border-slate-200/80';
+            if (isCanceled) borderStyle = 'border-rose-300';
+            else if (isManual) borderStyle = 'border-indigo-300';
+            else if (eff.isModified) borderStyle = 'border-indigo-400 ring-2 ring-indigo-500/10';
+
+            const cancelChipsHTML = QUICK_REASONS.map(r => `
+                <button type="button" onclick="applyQuickReason(${item.originalIndex}, '${escapeAttr(r)}')" 
+                    class="px-2 py-0.5 bg-white hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-md text-[10px] font-semibold transition">
+                    ${r}
+                </button>
+            `).join('');
+
+            const manualChipsHTML = QUICK_MANUAL_TEXTS.map(m => `
+                <button type="button" onclick="applyQuickManualText(${item.originalIndex}, '${escapeAttr(m)}')" 
+                    class="px-2 py-0.5 bg-white hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-md text-[10px] font-semibold transition">
+                    ${m}
+                </button>
+            `).join('');
+
+            return `
+                <div class="bg-white p-4 rounded-2xl border ${borderStyle} shadow-xs space-y-3 transition">
+                    <div class="flex items-start sm:items-center justify-between gap-3 flex-col sm:flex-row">
+                        <div class="min-w-0 flex-1">
+                            <div class="flex items-center gap-1.5 flex-wrap">
+                                <span class="text-xs font-extrabold text-slate-900">${item.orderNo}</span>
+                                ${showTTSJTag ? `<span class="text-[10px] font-semibold bg-slate-100 text-slate-500 px-2 py-0.5 rounded-md">${item.ttsjNo}</span>` : ''}
+                                ${eff.isModified ? `<span class="text-[9px] font-bold bg-indigo-50 text-indigo-600 px-1.5 py-0.5 rounded">Diubah</span>` : ''}
+                            </div>
+                            <p class="text-[11px] text-slate-400 truncate mt-1">
+                                <i class="fa-solid fa-location-dot text-slate-300 mr-1"></i>${item.destination}
+                            </p>
+                            ${activeVendorFilter === 'ALL' ? `<p class="text-[10px] text-indigo-500 font-semibold truncate mt-0.5">${item.transporter}</p>` : ''}
+                        </div>
+
+                        <!-- 4 Tombol Pilihan: Jalan | Delivered | Cancel | Isi Manual -->
+                        <div class="flex items-center bg-slate-100 p-1 rounded-xl shrink-0 self-end sm:self-center flex-wrap">
+                            <button type="button" onclick="selectOptionMode(${item.originalIndex}, 'ON_DELIVERY', true)" 
+                                class="px-2.5 py-1.5 rounded-lg text-[10px] font-bold transition ${isJalan ? 'bg-amber-500 text-white shadow-xs' : 'text-slate-500 hover:text-slate-700'}">
+                                Jalan
+                            </button>
+                            <button type="button" onclick="selectOptionMode(${item.originalIndex}, 'DELIVERED', true)" 
+                                class="px-2.5 py-1.5 rounded-lg text-[10px] font-bold transition ${isDelivered ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-500 hover:text-slate-700'}">
+                                Delivered
+                            </button>
+                            <button type="button" onclick="selectOptionMode(${item.originalIndex}, 'CANCELED', true)" 
+                                class="px-2.5 py-1.5 rounded-lg text-[10px] font-bold transition ${isCanceled ? 'bg-rose-600 text-white shadow-xs' : 'text-slate-500 hover:text-rose-600'}">
+                                Cancel
+                            </button>
+                            <button type="button" onclick="selectOptionMode(${item.originalIndex}, 'MANUAL', true)" 
+                                class="px-2.5 py-1.5 rounded-lg text-[10px] font-bold transition ${isManual ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-500 hover:text-indigo-600'}">
+                                Isi Manual
+                            </button>
+                        </div>
+                    </div>
+
+                    ${isCanceled ? `
+                        <div class="bg-rose-50/80 p-3 rounded-xl border border-rose-200/80 space-y-2">
+                            <div class="flex items-center justify-between gap-2 flex-wrap">
+                                <span class="text-[10px] font-bold text-rose-700 uppercase tracking-wider">
+                                    <i class="fa-solid fa-comment-dots mr-1"></i> Reason Cancel (Wajib Diisi)
+                                </span>
+                                <div class="flex flex-wrap gap-1">${cancelChipsHTML}</div>
+                            </div>
+                            <input type="text" value="${escapeAttr(eff.reason)}" 
+                                oninput="onCancelReasonInput(${item.originalIndex}, this.value)"
+                                placeholder="Tulis alasan order / pengiriman di-cancel..." 
+                                class="w-full px-3 py-2 bg-white border ${!eff.reason.trim() ? 'border-rose-400' : 'border-rose-200'} rounded-lg text-xs font-medium text-slate-800 outline-none focus:ring-2 focus:ring-rose-500/20">
+                        </div>
+                    ` : ''}
+
+                    ${isManual ? `
+                        <div class="bg-indigo-50/80 p-3 rounded-xl border border-indigo-200/80 space-y-2">
+                            <div class="flex items-center justify-between gap-2 flex-wrap">
+                                <span class="text-[10px] font-bold text-indigo-700 uppercase tracking-wider">
+                                    <i class="fa-solid fa-pen mr-1"></i> Isi Status / Keterangan Manual
+                                </span>
+                                <div class="flex flex-wrap gap-1">${manualChipsHTML}</div>
+                            </div>
+                            <input type="text" value="${escapeAttr(eff.text)}" 
+                                oninput="onManualTextInput(${item.originalIndex}, this.value)"
+                                placeholder="Contoh: Delivered Parsial, DT Coret, Hold Gudang..." 
+                                class="w-full px-3 py-2 bg-white border ${!eff.text.trim() ? 'border-indigo-400' : 'border-indigo-200'} rounded-lg text-xs font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500/20">
+                        </div>
+                    ` : ''}
+                </div>
+            `;
+        }
+
+        function syncPendingEntry(originalIndex, mode, text, reason) {
+            const initialInfo = extractRowInfo(fullShipmentData[originalIndex], originalIndex);
+            const isSameMode = mode === initialInfo.initialMode;
+            const isSameText = String(text || '').trim() === String(initialInfo.initialText || '').trim();
+            const isSameReason = String(reason || '').trim() === String(initialInfo.reason || '').trim();
+
+            if (isSameMode && isSameText && isSameReason) {
+                delete pendingStatusMap[originalIndex];
+            } else {
+                pendingStatusMap[originalIndex] = { mode, text, reason };
+            }
+        }
+
+        function selectOptionMode(originalIndex, newMode, shouldReRender) {
+            const initialInfo = extractRowInfo(fullShipmentData[originalIndex], originalIndex);
+            const currentEff = getEffectiveState(originalIndex, initialInfo);
+
+            let nextText = newMode;
+            let nextReason = '';
+
+            if (newMode === 'CANCELED') {
+                nextReason = currentEff.reason || initialInfo.reason || '';
+            } else if (newMode === 'MANUAL') {
+                // Jika sebelumnya sudah mode MANUAL, pertahankan teksnya; jika baru diklik, kosongkan agar siap diketik
+                nextText = currentEff.mode === 'MANUAL' ? currentEff.text : '';
+            }
+
+            syncPendingEntry(originalIndex, newMode, nextText, nextReason);
+
+            if (shouldReRender) {
+                if (currentMode === 'ttsj') {
+                    renderTTSJItems(document.getElementById('selectTTSJ').value);
+                } else {
+                    renderOrderSearchList();
+                }
+                refreshGlobalIndicators();
+            }
+        }
+
+        function onCancelReasonInput(originalIndex, val) {
+            syncPendingEntry(originalIndex, 'CANCELED', 'CANCELED', val);
+            refreshGlobalIndicators();
+        }
+
+        function applyQuickReason(originalIndex, reasonText) {
+            syncPendingEntry(originalIndex, 'CANCELED', 'CANCELED', reasonText);
+            if (currentMode === 'ttsj') {
+                renderTTSJItems(document.getElementById('selectTTSJ').value);
+            } else {
+                renderOrderSearchList();
+            }
+            refreshGlobalIndicators();
+        }
+
+        function onManualTextInput(originalIndex, val) {
+            syncPendingEntry(originalIndex, 'MANUAL', val, '');
+            refreshGlobalIndicators();
+        }
+
+        function applyQuickManualText(originalIndex, manualText) {
+            syncPendingEntry(originalIndex, 'MANUAL', manualText, '');
+            if (currentMode === 'ttsj') {
+                renderTTSJItems(document.getElementById('selectTTSJ').value);
+            } else {
+                renderOrderSearchList();
+            }
+            refreshGlobalIndicators();
+        }
+
+        // ==========================================
+        // SIMPAN SEMUA PERUBAHAN KE FIREBASE
+        // ==========================================
+        function refreshGlobalIndicators() {
+            updateVendorStats();
+            const statusCount = Object.keys(pendingStatusMap).length;
+            const bar = document.getElementById('floatingSaveBar');
+            document.getElementById('changedCountText').innerText = statusCount;
+
+            if (statusCount > 0) bar.classList.remove('hidden');
+            else bar.classList.add('hidden');
+        }
+
+        function setRowFieldFlexible(row, matchKeywords, exactKeyName, value) {
+            for (let k in row) {
+                const lk = k.toLowerCase();
+                if (matchKeywords.some(kw => lk.includes(kw) || lk === kw)) {
+                    row[k] = value;
+                    return;
+                }
+            }
+            if (value !== undefined && value !== '') {
+                row[exactKeyName] = value;
+            }
+        }
+
+        async function saveAllChangesToFirebase() {
+            const changedIndices = Object.keys(pendingStatusMap);
+            if (changedIndices.length === 0 || !activeDocId) return;
+
+            // Validasi input wajib untuk CANCELED dan MANUAL
+            for (let idxStr of changedIndices) {
+                const idx = parseInt(idxStr);
+                const change = pendingStatusMap[idx];
+                const info = extractRowInfo(fullShipmentData[idx], idx);
+
+                if (change.mode === 'CANCELED' && !String(change.reason || '').trim()) {
+                    alert(`Mohon isi Reason Cancel untuk order ${info.orderNo} terlebih dahulu.`);
+                    return;
+                }
+                if (change.mode === 'MANUAL' && !String(change.text || '').trim()) {
+                    alert(`Mohon isi keterangan status manual untuk order ${info.orderNo} terlebih dahulu.`);
+                    return;
+                }
+            }
+
             const btn = document.getElementById('btnSubmitUpdate');
             btn.disabled = true;
             btn.innerHTML = `<i class="fa-solid fa-circle-notch fa-spin"></i> Menyimpan...`;
 
-            const selectors = document.querySelectorAll('.status-selector');
-            selectors.forEach(sel => {
-                const idx = parseInt(sel.getAttribute('data-index'));
-                const newStatus = sel.value;
-
-                for (let k in fullShipmentData[idx]) {
-                    if (k.toLowerCase() === 'status') {
-                        fullShipmentData[idx][k] = newStatus;
-                        break;
-                    }
-                }
-            });
-
-            let delivered = 0, onDelivery = 0, canceled = 0;
-            fullShipmentData.forEach(row => {
-                let s = "";
-                for (let k in row) {
-                    if (k.toLowerCase() === 'status') s = String(row[k]).toUpperCase();
-                }
-                if (s.includes('DELIVERED')) delivered++;
-                else if (s.includes('ON_DELIVERY')) onDelivery++;
-                else if (s.includes('CANCELED')) canceled++;
-            });
-
             try {
-                await db.collection('tms_archives').doc(docId).update({
+                changedIndices.forEach(idxStr => {
+                    const idx = parseInt(idxStr);
+                    const change = pendingStatusMap[idx];
+                    const row = fullShipmentData[idx];
+
+                    const finalStatusValue = change.mode === 'MANUAL' ? change.text.trim() : change.mode;
+                    setRowFieldFlexible(row, ['status'], 'Status', finalStatusValue);
+
+                    if (change.mode === 'CANCELED') {
+                        setRowFieldFlexible(row, ['reason', 'alasan', 'cancel note', 'catatan cancel'], 'Cancel Reason', change.reason.trim());
+                    }
+                });
+
+                // Hitung ulang statistik total dokumen
+                let delivered = 0, onDelivery = 0, canceled = 0;
+                fullShipmentData.forEach(row => {
+                    let s = "";
+                    for (let k in row) {
+                        if (k.toLowerCase() === 'status') s = String(row[k]).toUpperCase();
+                    }
+                    if (s.includes('DELIVERED')) delivered++;
+                    else if (s.includes('CANCEL')) canceled++;
+                    else onDelivery++;
+                });
+
+                await archivesCol.doc(activeDocId).update({
                     delivered: delivered,
                     onDelivery: onDelivery,
                     canceled: canceled,
@@ -238,17 +824,23 @@
                     lastUpdatedByVendor: firebase.firestore.FieldValue.serverTimestamp()
                 });
 
-                alert("Status pengiriman berhasil diperbarui ke database!");
-                location.reload();
+                const savedCount = changedIndices.length;
+                pendingStatusMap = {};
+
+                applyVendorFilter();
+                refreshGlobalIndicators();
+
+                alert(`Berhasil! ${savedCount} order telah diperbarui ke TMS.`);
             } catch (err) {
                 console.error(err);
-                alert("Gagal menyimpan ke Firebase.");
+                alert("Gagal menyimpan perubahan ke Firebase. Periksa koneksi internet.");
+            } finally {
                 btn.disabled = false;
-                btn.innerHTML = `<i class="fa-solid fa-cloud-arrow-up"></i> Simpan Perubahan Status ke TMS`;
+                btn.innerHTML = `<i class="fa-solid fa-cloud-arrow-up"></i> <span>Simpan ke TMS</span>`;
             }
         }
 
-        loadDocumentData();
+        initPortal();
     </script>
 </body>
 </html>
