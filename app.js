@@ -73,10 +73,118 @@ archivesCol.orderBy('createdAt', 'desc').onSnapshot(snapshot => {
     console.error("Gagal sinkronisasi data Firestore:", err);
 });
 
-function generateAutoTitle() {
+function generateAutoTitle(customFileName = "") {
     const months = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
     const now = new Date();
+    // Jika nama file mengandung pola tanggal DDMMYYYY (misal: Delivery_Order_Monitoring08122026_025332.xlsx)
+    const match = customFileName.match(/(0[1-9]|[12]\d|3[01])(0[1-9]|1[0-2])(20\d{2})/);
+    if (match) {
+        const day = parseInt(match[1], 10);
+        const monthIdx = parseInt(match[2], 10) - 1;
+        const year = match[3];
+        return `Pengiriman tanggal ${day} ${months[monthIdx]} ${year}`;
+    }
     return `Pengiriman tanggal ${now.getDate()} ${months[now.getMonth()]} ${now.getFullYear()}`;
+}
+
+// ===================================================
+// SMART PARSER FORMAT DELIVERY ORDER MONITORING (.XLSX)
+// ===================================================
+function parseTMSExcelWorksheet(worksheet) {
+    // Baca seluruh sheet sebagai array 2 dimensi (baris x kolom)
+    const rawMatrix = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: "", raw: false });
+    if (!rawMatrix || rawMatrix.length === 0) return [];
+
+    // Kata kunci kolom yang umum muncul pada export Delivery Order Monitoring
+    const headerKeywords = [
+        'status', 'transporter', 'ttsj', 'ticket', 'delivery',
+        'order', 'ship to', 'customer', 'truck', 'driver', 'so', 'do', 'no'
+    ];
+
+    let headerRowIndex = 0;
+    let bestScore = -1;
+
+    // Scan 20 baris pertama untuk menemukan baris header tabel sebenarnya
+    const maxScan = Math.min(20, rawMatrix.length);
+    for (let r = 0; r < maxScan; r++) {
+        const rowCells = rawMatrix[r].map(c => String(c || "").trim().toLowerCase());
+        const nonEmptyCount = rowCells.filter(c => c !== "").length;
+        if (nonEmptyCount < 3) continue; // Abaikan baris judul tunggal / metadata
+
+        let score = 0;
+        rowCells.forEach(cell => {
+            if (!cell) return;
+            if (headerKeywords.some(kw => cell === kw || cell.includes(kw))) {
+                score += 3;
+            }
+        });
+
+        // Penalti jika baris berisi angka murni (kemungkinan sudah masuk baris data)
+        const numericCells = rowCells.filter(c => /^\d+$/.test(c)).length;
+        score -= numericCells;
+
+        if (score > bestScore) {
+            bestScore = score;
+            headerRowIndex = r;
+        }
+    }
+
+    // Bangun daftar nama kolom unik dari headerRowIndex
+    const rawHeaders = rawMatrix[headerRowIndex];
+    const cleanHeaders = [];
+    const seenHeaders = {};
+
+    rawHeaders.forEach((h, idx) => {
+        let name = String(h || "").replace(/\s+/g, " ").trim();
+        if (!name) name = `Kolom_${idx + 1}`;
+        if (seenHeaders[name]) {
+            seenHeaders[name]++;
+            name = `${name}_${seenHeaders[name]}`;
+        } else {
+            seenHeaders[name] = 1;
+        }
+        cleanHeaders.push(name);
+    });
+
+    // Konversi baris setelah headerRowIndex menjadi array of objects
+    const parsedRows = [];
+    for (let r = headerRowIndex + 1; r < rawMatrix.length; r++) {
+        const rowArr = rawMatrix[r];
+        if (!rowArr || rowArr.every(cell => String(cell || "").trim() === "")) continue;
+
+        // Lewati baris footer/rekap "Grand Total" / "Total" jika ada di paling bawah
+        const firstNonEmpty = String(rowArr.find(c => String(c || "").trim() !== "") || "").trim().toLowerCase();
+        if (firstNonEmpty === "total" || firstNonEmpty === "grand total") continue;
+
+        const rowObj = {};
+        let hasMeaningfulValue = false;
+
+        cleanHeaders.forEach((colName, colIdx) => {
+            let val = rowArr[colIdx] !== undefined && rowArr[colIdx] !== null ? String(rowArr[colIdx]).trim() : "";
+            const lk = colName.toLowerCase();
+
+            if (lk.includes('date') || lk.includes('tanggal') || lk.includes('tgl')) {
+                val = formatDateValue(val);
+            }
+
+            if (val !== "") hasMeaningfulValue = true;
+            rowObj[colName] = val;
+        });
+
+        // Pastikan baris punya Status atau minimal 3 kolom terisi
+        const filledCols = Object.values(rowObj).filter(v => v !== "").length;
+        if (hasMeaningfulValue && filledCols >= 2) {
+            // Normalisasi jika kolom status kosong pada export monitoring -> default ON_DELIVERY
+            for (let k in rowObj) {
+                if (k.toLowerCase() === 'status' && !rowObj[k]) {
+                    rowObj[k] = 'ON_DELIVERY';
+                }
+            }
+            parsedRows.push(rowObj);
+        }
+    }
+
+    return parsedRows;
 }
 
 // ATURAN SLA EKSPEDISI
@@ -106,10 +214,13 @@ function extractDateFromRow(row) {
 
     for (let k in row) {
         const lk = k.toLowerCase();
-        if (lk.includes('date') || lk.includes('tanggal')) {
-            const val = String(row[k]);
-            const parts = val.split('-');
+        if (lk.includes('date') || lk.includes('tanggal') || lk.includes('tgl')) {
+            const val = String(row[k]).trim();
+            const parts = val.split(/[-/]/);
             if (parts.length === 3) {
+                if (parts[0].length === 4) {
+                    return new Date(`${parts[0]}-${parts[1]}-${parts[2]}`);
+                }
                 return new Date(`${parts[2]}-${parts[1]}-${parts[0]}`);
             }
         }
@@ -124,7 +235,9 @@ function evaluateRowSLA(row, todayRef) {
     for (let key in row) {
         let lKey = key.toLowerCase();
         if (lKey === 'status') statusVal = String(row[key]).trim().toUpperCase();
-        if (lKey.includes('transporter')) transpVal = String(row[key]).trim();
+        if (lKey.includes('transporter') || lKey.includes('ekspedisi') || lKey.includes('vendor')) {
+            transpVal = String(row[key]).trim();
+        }
     }
 
     const maxSla = getTransporterSLA(transpVal);
@@ -151,7 +264,7 @@ function evaluateRowSLA(row, todayRef) {
         };
     }
 
-    if (statusVal.includes('ON_DELIVERY') || statusVal.includes('ON DELIVERY')) {
+    if (statusVal.includes('ON_DELIVERY') || statusVal.includes('ON DELIVERY') || statusVal.includes('TRANSIT') || statusVal.includes('OPEN')) {
         const ticketDate = extractDateFromRow(row);
         ticketDate.setHours(0, 0, 0, 0);
         const diffDays = Math.max(0, Math.floor((todayRef - ticketDate) / (1000 * 60 * 60 * 24)));
@@ -186,7 +299,6 @@ function evaluateRowSLA(row, todayRef) {
         };
     }
 
-    // Status manual/custom lainnya
     return {
         statusVal,
         transpVal,
@@ -245,13 +357,26 @@ function formatDateValue(val) {
         let m = String(val.getMonth() + 1).padStart(2, '0');
         return `${d}-${m}-${val.getFullYear()}`;
     }
-    let p = new Date(val);
-    if (!isNaN(p) && String(val).includes('GMT')) {
-        let d = String(p.getDate()).padStart(2, '0');
-        let m = String(p.getMonth() + 1).padStart(2, '0');
-        return `${d}-${m}-${p.getFullYear()}`;
+    const str = String(val).trim();
+    // Ubah format YYYY-MM-DD atau YYYY/MM/DD menjadi DD-MM-YYYY
+    const isoMatch = str.match(/^(20\d{2})[-/](0[1-9]|1[0-2])[-/](0[1-9]|[12]\d|3[01])/);
+    if (isoMatch) {
+        return `${isoMatch[3]}-${isoMatch[2]}-${isoMatch[1]}`;
     }
-    return val;
+    // Ubah format DD/MM/YYYY menjadi DD-MM-YYYY
+    const slashMatch = str.match(/^(0[1-9]|[12]\d|3[01])\/(0[1-9]|1[0-2])\/(20\d{2})/);
+    if (slashMatch) {
+        return `${slashMatch[1]}-${slashMatch[2]}-${slashMatch[3]}`;
+    }
+    // Ubah format M/D/YY (default raw:false SheetJS US date) menjadi DD-MM-YYYY
+    const usMatch = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})(?:\s.*)?$/);
+    if (usMatch) {
+        const m = usMatch[1].padStart(2, '0');
+        const d = usMatch[2].padStart(2, '0');
+        const y = usMatch[3].length === 2 ? `20${usMatch[3]}` : usMatch[3];
+        return `${d}-${m}-${y}`;
+    }
+    return str;
 }
 
 function enableActionButtons() {
@@ -264,7 +389,7 @@ function enableActionButtons() {
     }
 }
 
-// Upload Excel & Auto-Save
+// Upload Excel & Auto-Save (Support Format Delivery_Order_Monitoring*.xlsx)
 excelUpload.addEventListener('change', function(e) {
     const file = e.target.files[0];
     if (!file) return;
@@ -273,37 +398,28 @@ excelUpload.addEventListener('change', function(e) {
     reader.onload = async function(evt) {
         try {
             statusBadge.className = "text-xs bg-indigo-50 text-indigo-600 px-3 py-2 rounded-xl font-semibold border border-indigo-100 flex items-center gap-2";
-            statusBadge.innerHTML = `<i class="fa-solid fa-circle-notch fa-spin"></i><span>Membaca data...</span>`;
+            statusBadge.innerHTML = `<i class="fa-solid fa-circle-notch fa-spin"></i><span>Membaca format Excel...</span>`;
 
             const data = new Uint8Array(evt.target.result);
-            const workbook = XLSX.read(data, {type: 'array', cellDates: true});
+            const workbook = XLSX.read(data, { type: 'array', cellDates: true });
             const worksheet = workbook.Sheets[workbook.SheetNames[0]];
-            let parsedData = XLSX.utils.sheet_to_json(worksheet, {defval: ""});
 
-            if (parsedData.length === 0) {
-                alert("File Excel kosong atau format tidak sesuai.");
+            const parsedData = parseTMSExcelWorksheet(worksheet);
+
+            if (!parsedData || parsedData.length === 0) {
+                alert("File Excel kosong atau header tabel tidak terdeteksi.");
+                statusBadge.className = "text-xs bg-rose-50 text-rose-600 px-3 py-2 rounded-xl font-semibold border border-rose-100 flex items-center gap-2";
+                statusBadge.innerHTML = `<span class="w-2 h-2 rounded-full bg-rose-500"></span><span>Format Tidak Sesuai</span>`;
                 return;
             }
 
-            globalData = parsedData.map(row => {
-                let newRow = {};
-                for (let k in row) {
-                    let lk = k.toLowerCase();
-                    if (lk.includes('date') || lk.includes('tanggal')) {
-                        newRow[k] = formatDateValue(row[k]);
-                    } else {
-                        newRow[k] = row[k];
-                    }
-                }
-                return newRow;
-            });
-
+            globalData = parsedData;
             filteredData = [...globalData];
             processDashboard(filteredData);
             enableActionButtons();
 
             statusBadge.innerHTML = `<i class="fa-solid fa-cloud-arrow-up fa-fade"></i><span>Menyimpan ke Firebase...</span>`;
-            const autoTitle = generateAutoTitle();
+            const autoTitle = generateAutoTitle(file.name);
             const newDocId = await saveRecordToFirebase(autoTitle, filteredData);
             currentActiveDocId = newDocId;
 
@@ -312,9 +428,11 @@ excelUpload.addEventListener('change', function(e) {
 
         } catch (err) {
             console.error("Gagal memproses file:", err);
-            alert("Terjadi kesalahan saat memproses data.");
+            alert("Terjadi kesalahan saat memproses data Excel.");
             statusBadge.className = "text-xs bg-rose-50 text-rose-600 px-3 py-2 rounded-xl font-semibold border border-rose-100 flex items-center gap-2";
             statusBadge.innerHTML = `<span class="w-2 h-2 rounded-full bg-rose-500"></span><span>Gagal Upload</span>`;
+        } finally {
+            e.target.value = "";
         }
     };
     reader.readAsArrayBuffer(file);
@@ -332,8 +450,8 @@ async function saveRecordToFirebase(title, dataset) {
             }
         }
         if (s.includes('DELIVERED')) delivered++;
-        else if (s.includes('ON_DELIVERY') || s.includes('ON DELIVERY')) onDelivery++;
         else if (s.includes('CANCELED') || s.includes('CANCEL')) canceled++;
+        else onDelivery++;
     });
 
     const dateStr = new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
@@ -381,15 +499,20 @@ function processDashboard(data) {
         for (let key in row) {
             let lKey = key.toLowerCase();
             if (lKey === 'status') statusVal = String(row[key]).trim().toUpperCase();
-            if (lKey.includes('transporter')) transpVal = String(row[key]).trim() || "Lainnya";
+            if (lKey.includes('transporter') || lKey.includes('ekspedisi') || lKey.includes('vendor')) {
+                transpVal = String(row[key]).trim() || "Lainnya";
+            }
             if (lKey.includes('ttsj')) ttSJ = String(row[key]).trim();
             if (lKey.includes('driver')) driver = String(row[key]).trim();
-            if (lKey.includes('truck')) truck = String(row[key]).trim();
-            if (lKey.includes('ship to') || lKey.includes('area')) shipTo = String(row[key]).trim();
+            if (lKey.includes('truck') || lKey.includes('nopol') || lKey.includes('vehicle')) truck = String(row[key]).trim();
+            if (lKey.includes('ship to') || lKey.includes('area') || lKey.includes('tujuan') || lKey.includes('customer')) {
+                if (!shipTo) shipTo = String(row[key]).trim();
+            }
         }
 
         if (statusVal.includes('DELIVERED')) delivered++;
-        else if (statusVal.includes('ON_DELIVERY') || statusVal.includes('ON DELIVERY')) {
+        else if (statusVal.includes('CANCELED') || statusVal.includes('CANCEL')) canceled++;
+        else {
             onDelivery++;
 
             const ticketDate = extractDateFromRow(row);
@@ -414,7 +537,6 @@ function processDashboard(data) {
                 });
             }
         }
-        else if (statusVal.includes('CANCELED') || statusVal.includes('CANCEL')) canceled++;
 
         transporterCounts[transpVal] = (transporterCounts[transpVal] || 0) + 1;
         transporterListSet.add(transpVal);
@@ -516,7 +638,6 @@ function buildExcelWorkbookFromRows(rows, reportTitle) {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
-    // Sheet 1: Detail Shipment & Status Update
     const detailRows = rows.map(row => {
         const slaInfo = evaluateRowSLA(row, today);
         return {
@@ -527,14 +648,13 @@ function buildExcelWorkbookFromRows(rows, reportTitle) {
         };
     });
 
-    // Sheet 2: Ringkasan Per Transporter
     const summaryMap = {};
     rows.forEach(row => {
         let transp = "Lainnya";
         let status = "";
         for (let k in row) {
             let lk = k.toLowerCase();
-            if (lk.includes('transporter')) transp = String(row[k]).trim() || "Lainnya";
+            if (lk.includes('transporter') || lk.includes('ekspedisi')) transp = String(row[k]).trim() || "Lainnya";
             if (lk === 'status') status = String(row[k]).trim().toUpperCase();
         }
         if (!summaryMap[transp]) {
@@ -831,7 +951,7 @@ function renderTransporterCards(data, filterTransp = "ALL") {
         let status = "";
         for (let k in row) {
             let lk = k.toLowerCase();
-            if (lk.includes('transporter')) transp = String(row[k]).trim() || "Lainnya";
+            if (lk.includes('transporter') || lk.includes('ekspedisi')) transp = String(row[k]).trim() || "Lainnya";
             if (lk === 'status') status = String(row[k]).trim().toUpperCase();
         }
 
@@ -842,8 +962,8 @@ function renderTransporterCards(data, filterTransp = "ALL") {
         }
         mapTransp[transp].total++;
         if (status.includes('DELIVERED')) mapTransp[transp].delivered++;
-        else if (status.includes('ON_DELIVERY') || status.includes('ON DELIVERY')) mapTransp[transp].onDelivery++;
         else if (status.includes('CANCELED') || status.includes('CANCEL')) mapTransp[transp].canceled++;
+        else mapTransp[transp].onDelivery++;
     });
 
     let html = '';
