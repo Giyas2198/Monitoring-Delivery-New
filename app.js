@@ -45,6 +45,7 @@ const statusBadge = document.getElementById('statusBadge');
 const searchInput = document.getElementById('searchInput');
 const btnSaveCard = document.getElementById('btnSaveCard');
 const btnOpenReminder = document.getElementById('btnOpenReminder');
+const btnDownloadExcel = document.getElementById('btnDownloadExcel');
 
 // Listener Realtime Firestore
 archivesCol.orderBy('createdAt', 'desc').onSnapshot(snapshot => {
@@ -53,6 +54,21 @@ archivesCol.orderBy('createdAt', 'desc').onSnapshot(snapshot => {
         firebaseList.push({ id: doc.id, ...doc.data() });
     });
     renderArchiveGrid();
+
+    // Sinkronisasi otomatis jika kartu yang sedang dibuka diupdate dari update.html
+    if (currentActiveDocId) {
+        const updatedDoc = firebaseList.find(d => d.id === currentActiveDocId);
+        if (updatedDoc && updatedDoc.sampleData && updatedDoc.lastUpdatedByVendor) {
+            try {
+                const parsedRows = JSON.parse(updatedDoc.sampleData);
+                globalData = parsedRows;
+                filteredData = [...globalData];
+                processDashboard(filteredData);
+            } catch (e) {
+                console.warn("Gagal sync data terbaru:", e);
+            }
+        }
+    }
 }, err => {
     console.error("Gagal sinkronisasi data Firestore:", err);
 });
@@ -99,6 +115,86 @@ function extractDateFromRow(row) {
         }
     }
     return new Date();
+}
+
+// Hitung SLA per baris (dipakai di tabel & export Excel)
+function evaluateRowSLA(row, todayRef) {
+    let statusVal = "";
+    let transpVal = "";
+    for (let key in row) {
+        let lKey = key.toLowerCase();
+        if (lKey === 'status') statusVal = String(row[key]).trim().toUpperCase();
+        if (lKey.includes('transporter')) transpVal = String(row[key]).trim();
+    }
+
+    const maxSla = getTransporterSLA(transpVal);
+
+    if (statusVal.includes('DELIVERED')) {
+        return {
+            statusVal,
+            transpVal,
+            diffDays: 0,
+            maxSla,
+            slaStatus: 'Selesai (Delivered)',
+            badgeHtml: `<span class="text-emerald-600 font-semibold text-[11px]"><i class="fa-solid fa-check"></i> Selesai</span>`
+        };
+    }
+
+    if (statusVal.includes('CANCEL')) {
+        return {
+            statusVal,
+            transpVal,
+            diffDays: 0,
+            maxSla,
+            slaStatus: 'Canceled',
+            badgeHtml: `<span class="text-rose-500 font-semibold text-[11px]">Canceled</span>`
+        };
+    }
+
+    if (statusVal.includes('ON_DELIVERY') || statusVal.includes('ON DELIVERY')) {
+        const ticketDate = extractDateFromRow(row);
+        ticketDate.setHours(0, 0, 0, 0);
+        const diffDays = Math.max(0, Math.floor((todayRef - ticketDate) / (1000 * 60 * 60 * 24)));
+
+        if (diffDays > maxSla) {
+            const overdueDays = diffDays - maxSla;
+            return {
+                statusVal,
+                transpVal,
+                diffDays,
+                maxSla,
+                slaStatus: `Overdue ${overdueDays} Hari (Jalan ${diffDays}/${maxSla} Hari)`,
+                badgeHtml: `
+                    <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold bg-rose-50 text-rose-600 border border-rose-200">
+                        <i class="fa-solid fa-triangle-exclamation"></i> Overdue ${overdueDays} Hari (Jalan ${diffDays} Hari)
+                    </span>
+                `
+            };
+        }
+
+        return {
+            statusVal,
+            transpVal,
+            diffDays,
+            maxSla,
+            slaStatus: `On-Track (Hari ke-${diffDays}/${maxSla})`,
+            badgeHtml: `
+                <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-100">
+                    <i class="fa-solid fa-clock"></i> On-Track (Hari ke-${diffDays}/${maxSla})
+                </span>
+            `
+        };
+    }
+
+    // Status manual/custom lainnya
+    return {
+        statusVal,
+        transpVal,
+        diffDays: 0,
+        maxSla,
+        slaStatus: statusVal || '-',
+        badgeHtml: `<span class="text-indigo-600 font-semibold text-[11px]">${statusVal || '-'}</span>`
+    };
 }
 
 function switchTab(tab) {
@@ -158,6 +254,16 @@ function formatDateValue(val) {
     return val;
 }
 
+function enableActionButtons() {
+    btnSaveCard.disabled = false;
+    btnSaveCard.className = "bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 cursor-pointer px-4 py-2.5 rounded-xl text-xs font-semibold shadow-xs transition flex items-center gap-2";
+
+    if (btnDownloadExcel) {
+        btnDownloadExcel.disabled = false;
+        btnDownloadExcel.className = "bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer px-4 py-2.5 rounded-xl text-xs font-semibold shadow-xs transition flex items-center gap-2";
+    }
+}
+
 // Upload Excel & Auto-Save
 excelUpload.addEventListener('change', function(e) {
     const file = e.target.files[0];
@@ -194,9 +300,7 @@ excelUpload.addEventListener('change', function(e) {
 
             filteredData = [...globalData];
             processDashboard(filteredData);
-
-            btnSaveCard.disabled = false;
-            btnSaveCard.className = "bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 cursor-pointer px-4 py-2.5 rounded-xl text-xs font-semibold shadow-xs transition flex items-center gap-2";
+            enableActionButtons();
 
             statusBadge.innerHTML = `<i class="fa-solid fa-cloud-arrow-up fa-fade"></i><span>Menyimpan ke Firebase...</span>`;
             const autoTitle = generateAutoTitle();
@@ -368,24 +472,22 @@ function renderTableWithSLA(data) {
     data.forEach(row => {
         bodyHTML += '<tr class="hover:bg-slate-50/70 transition-colors">';
         let statusVal = "";
-        let transpVal = "";
 
         for (let key in row) {
             let val = row[key];
             let lk = key.toLowerCase();
             if (lk === 'status') statusVal = String(val).toUpperCase();
-            if (lk.includes('transporter')) transpVal = String(val);
 
             if (lk === 'status') {
-                let dot = 'bg-slate-400';
-                let badgeStyle = 'bg-slate-50 text-slate-600 border-slate-200';
+                let dot = 'bg-indigo-500';
+                let badgeStyle = 'bg-indigo-50 text-indigo-700 border-indigo-100';
                 if (statusVal.includes('DELIVERED')) {
                     dot = 'bg-emerald-500';
                     badgeStyle = 'bg-emerald-50 text-emerald-700 border-emerald-100';
                 } else if (statusVal.includes('ON_DELIVERY') || statusVal.includes('ON DELIVERY')) {
                     dot = 'bg-amber-500';
                     badgeStyle = 'bg-amber-50 text-amber-700 border-amber-100';
-                } else if (statusVal.includes('CANCELED')) {
+                } else if (statusVal.includes('CANCELED') || statusVal.includes('CANCEL')) {
                     dot = 'bg-rose-500';
                     badgeStyle = 'bg-rose-50 text-rose-700 border-rose-100';
                 }
@@ -400,34 +502,113 @@ function renderTableWithSLA(data) {
             bodyHTML += `<td class="p-3.5 whitespace-nowrap">${val !== null && val !== undefined ? val : ''}</td>`;
         }
 
-        let slaBadge = `<span class="text-slate-400">-</span>`;
-        if (statusVal.includes('ON_DELIVERY') || statusVal.includes('ON DELIVERY')) {
-            const ticketDate = extractDateFromRow(row);
-            ticketDate.setHours(0, 0, 0, 0);
-            const diffDays = Math.max(0, Math.floor((today - ticketDate) / (1000 * 60 * 60 * 24)));
-            const maxSla = getTransporterSLA(transpVal);
-
-            if (diffDays > maxSla) {
-                slaBadge = `
-                    <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold bg-rose-50 text-rose-600 border border-rose-200">
-                        <i class="fa-solid fa-triangle-exclamation"></i> Overdue ${diffDays - maxSla} Hari (Jalan ${diffDays} Hari)
-                    </span>
-                `;
-            } else {
-                slaBadge = `
-                    <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-100">
-                        <i class="fa-solid fa-clock"></i> On-Track (Hari ke-${diffDays}/${maxSla})
-                    </span>
-                `;
-            }
-        } else if (statusVal.includes('DELIVERED')) {
-            slaBadge = `<span class="text-emerald-600 font-semibold text-[11px]"><i class="fa-solid fa-check"></i> Selesai</span>`;
-        }
-
-        bodyHTML += `<td class="p-3.5 whitespace-nowrap bg-slate-50/40">${slaBadge}</td>`;
+        const slaInfo = evaluateRowSLA(row, today);
+        bodyHTML += `<td class="p-3.5 whitespace-nowrap bg-slate-50/40">${slaInfo.badgeHtml}</td>`;
         bodyHTML += '</tr>';
     });
     document.getElementById('tableBody').innerHTML = bodyHTML;
+}
+
+// ===================================================
+// EXPORT REPORT KE EXCEL (.XLSX)
+// ===================================================
+function buildExcelWorkbookFromRows(rows, reportTitle) {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    // Sheet 1: Detail Shipment & Status Update
+    const detailRows = rows.map(row => {
+        const slaInfo = evaluateRowSLA(row, today);
+        return {
+            ...row,
+            "Batas SLA (Hari)": slaInfo.maxSla,
+            "Hari Berjalan": slaInfo.statusVal.includes('ON_DELIVERY') || slaInfo.statusVal.includes('ON DELIVERY') ? slaInfo.diffDays : 0,
+            "SLA Tracking": slaInfo.slaStatus
+        };
+    });
+
+    // Sheet 2: Ringkasan Per Transporter
+    const summaryMap = {};
+    rows.forEach(row => {
+        let transp = "Lainnya";
+        let status = "";
+        for (let k in row) {
+            let lk = k.toLowerCase();
+            if (lk.includes('transporter')) transp = String(row[k]).trim() || "Lainnya";
+            if (lk === 'status') status = String(row[k]).trim().toUpperCase();
+        }
+        if (!summaryMap[transp]) {
+            summaryMap[transp] = {
+                "Transporter": transp,
+                "Batas SLA (Hari)": getTransporterSLA(transp),
+                "Total Shipment": 0,
+                "Delivered": 0,
+                "On Delivery": 0,
+                "Canceled": 0,
+                "Manual / Lainnya": 0
+            };
+        }
+        summaryMap[transp]["Total Shipment"]++;
+        if (status.includes('DELIVERED')) summaryMap[transp]["Delivered"]++;
+        else if (status.includes('ON_DELIVERY') || status.includes('ON DELIVERY')) summaryMap[transp]["On Delivery"]++;
+        else if (status.includes('CANCEL')) summaryMap[transp]["Canceled"]++;
+        else summaryMap[transp]["Manual / Lainnya"]++;
+    });
+
+    const summaryRows = Object.values(summaryMap).map(item => ({
+        ...item,
+        "Success Rate (%)": item["Total Shipment"] > 0 ? Math.round((item["Delivered"] / item["Total Shipment"]) * 100) : 0
+    }));
+
+    const wb = XLSX.utils.book_new();
+    const wsDetail = XLSX.utils.json_to_sheet(detailRows);
+    const wsSummary = XLSX.utils.json_to_sheet(summaryRows);
+
+    XLSX.utils.book_append_sheet(wb, wsDetail, "Detail Pengiriman");
+    XLSX.utils.book_append_sheet(wb, wsSummary, "Ringkasan Transporter");
+
+    const safeFileName = (reportTitle || "Report_TMS")
+        .replace(/[^a-zA-Z0-9_-]+/g, "_")
+        .replace(/_+/g, "_");
+    const stamp = new Date().toISOString().slice(0, 10);
+    XLSX.writeFile(wb, `${safeFileName}_${stamp}.xlsx`);
+}
+
+function exportFilteredToExcel() {
+    const term = (searchInput ? searchInput.value : "").trim().toLowerCase();
+    const rowsToExport = term
+        ? filteredData.filter(row => Object.values(row).some(val => String(val).toLowerCase().includes(term)))
+        : filteredData;
+
+    if (!rowsToExport || rowsToExport.length === 0) {
+        alert("Tidak ada data pengiriman untuk diunduh.");
+        return;
+    }
+
+    const activeCard = firebaseList.find(x => x.id === currentActiveDocId);
+    const title = activeCard ? activeCard.title : "Report_TMS_Update";
+    buildExcelWorkbookFromRows(rowsToExport, title);
+}
+
+function exportArchiveCardToExcel(id) {
+    const item = firebaseList.find(x => x.id === id);
+    if (!item) return;
+
+    let rows = null;
+    if (item.sampleData) {
+        rows = JSON.parse(item.sampleData);
+    } else if (item.cacheKey && sessionStorage.getItem(item.cacheKey)) {
+        rows = JSON.parse(sessionStorage.getItem(item.cacheKey));
+    } else if (item.data && Array.isArray(item.data)) {
+        rows = item.data;
+    }
+
+    if (!rows || rows.length === 0) {
+        alert("Data rincian pada kartu ini tidak tersedia.");
+        return;
+    }
+
+    buildExcelWorkbookFromRows(rows, item.title || "Arsip_TMS");
 }
 
 // ===================================================
@@ -662,7 +843,7 @@ function renderTransporterCards(data, filterTransp = "ALL") {
         mapTransp[transp].total++;
         if (status.includes('DELIVERED')) mapTransp[transp].delivered++;
         else if (status.includes('ON_DELIVERY') || status.includes('ON DELIVERY')) mapTransp[transp].onDelivery++;
-        else if (status.includes('CANCELED')) mapTransp[transp].canceled++;
+        else if (status.includes('CANCELED') || status.includes('CANCEL')) mapTransp[transp].canceled++;
     });
 
     let html = '';
@@ -779,10 +960,16 @@ function renderArchiveGrid() {
                     </div>
                 </div>
 
-                <button onclick="loadCard('${item.id}')" class="w-full py-2.5 bg-slate-900 hover:bg-indigo-600 text-white rounded-xl text-xs font-semibold shadow-xs transition duration-200 flex items-center justify-center gap-2">
-                    <i class="fa-solid fa-arrow-up-right-from-square text-[11px]"></i>
-                    <span>Buka Data Kartu Ini</span>
-                </button>
+                <div class="flex items-center gap-2">
+                    <button onclick="loadCard('${item.id}')" class="flex-1 py-2.5 bg-slate-900 hover:bg-indigo-600 text-white rounded-xl text-xs font-semibold shadow-xs transition duration-200 flex items-center justify-center gap-2">
+                        <i class="fa-solid fa-arrow-up-right-from-square text-[11px]"></i>
+                        <span>Buka Data</span>
+                    </button>
+                    <button onclick="exportArchiveCardToExcel('${item.id}')" title="Download Report Excel" class="py-2.5 px-3.5 bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white border border-emerald-200 rounded-xl text-xs font-semibold transition duration-200 flex items-center justify-center gap-1.5">
+                        <i class="fa-solid fa-file-excel"></i>
+                        <span>Excel</span>
+                    </button>
+                </div>
             </div>
         `;
     });
@@ -807,6 +994,7 @@ function loadCard(id) {
     if (loadedRows) {
         globalData = loadedRows;
         filteredData = [...globalData];
+        enableActionButtons();
         statusBadge.className = "text-xs bg-indigo-50 text-indigo-700 px-3 py-2 rounded-xl font-semibold border border-indigo-100 flex items-center gap-2";
         statusBadge.innerHTML = `<span class="w-2 h-2 rounded-full bg-indigo-500"></span><span>Memuat: ${item.title}</span>`;
         processDashboard(filteredData);
